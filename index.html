@@ -1,0 +1,697 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>高架桥安全监测系统</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body { background: #0a0e1a; color: #e0e6ed; font-family: -apple-system, 'Segoe UI', sans-serif; overflow: hidden; }
+  #container { position: absolute; inset: 0; }
+  #hud {
+    position: absolute; top: 0; left: 0; right: 0; padding: 16px 20px;
+    background: linear-gradient(180deg, rgba(10,14,26,0.92) 0%, rgba(10,14,26,0.6) 100%);
+    display: flex; justify-content: space-between; align-items: center; z-index: 10;
+  }
+  #title { font-size: 18px; font-weight: 600; letter-spacing: 2px; color: #5ef2ff; }
+  #title span { color: #8892a6; font-weight: 400; font-size: 13px; margin-left: 8px; }
+  #status { display: flex; gap: 24px; font-size: 13px; }
+  .status-item { display: flex; align-items: center; gap: 6px; }
+  .dot { width: 8px; height: 8px; border-radius: 50%; }
+  .dot.green { background: #22c55e; box-shadow: 0 0 8px #22c55e; }
+  .dot.yellow { background: #eab308; box-shadow: 0 0 8px #eab308; }
+  .dot.red { background: #ef4444; box-shadow: 0 0 8px #ef4444; }
+  #legend {
+    position: absolute; bottom: 16px; left: 16px; background: rgba(10,14,26,0.85);
+    border: 1px solid #1e293b; border-radius: 8px; padding: 14px 18px; z-index: 10;
+    font-size: 12px; line-height: 1.9;
+  }
+  #legend h3 { font-size: 13px; margin-bottom: 6px; color: #5ef2ff; }
+  .legend-row { display: flex; align-items: center; gap: 8px; }
+  .legend-bar { width: 16px; height: 4px; border-radius: 2px; }
+  #panel {
+    position: absolute; bottom: 16px; right: 16px; background: rgba(10,14,26,0.85);
+    border: 1px solid #1e293b; border-radius: 8px; padding: 14px 18px; z-index: 10;
+    font-size: 12px; min-width: 240px;
+  }
+  #panel h3 { font-size: 13px; margin-bottom: 8px; color: #5ef2ff; }
+  .seg-row { display: grid; grid-template-columns: 30px 60px 60px 1fr; gap: 8px; align-items: center; padding: 3px 0; font-size: 11px; }
+  .seg-row .idx { color: #8892a6; }
+  .seg-row .val { font-family: 'SF Mono', monospace; }
+  .seg-row .bar { height: 6px; border-radius: 3px; background: #1e293b; overflow: hidden; }
+  .seg-row .bar-fill { height: 100%; transition: width 0.2s; }
+  #connect-badge {
+    position: absolute; top: 60px; right: 20px; font-size: 11px; padding: 4px 10px;
+    border-radius: 12px; z-index: 10;
+  }
+  .badge-ok { background: rgba(34,197,94,0.2); color: #22c55e; border: 1px solid #22c55e; }
+  .badge-err { background: rgba(239,68,68,0.2); color: #ef4444; border: 1px solid #ef4444; }
+
+  /* 车队控制面板 */
+  #truck-panel {
+    position: absolute; top: 60px; left: 16px; background: rgba(10,14,26,0.92);
+    border: 1px solid #1e293b; border-radius: 8px; padding: 16px 18px; z-index: 10;
+    font-size: 12px; min-width: 260px;
+  }
+  #truck-panel h3 { font-size: 13px; margin-bottom: 10px; color: #5ef2ff; letter-spacing: 1px; }
+  #truck-panel label { display: block; margin-bottom: 6px; color: #8892a6; font-size: 11px; }
+  #truck-panel .slider-row { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; }
+  #truck-count-slider {
+    flex: 1; -webkit-appearance: none; appearance: none; height: 4px; border-radius: 2px;
+    background: #1e293b; outline: none;
+  }
+  #truck-count-slider::-webkit-slider-thumb {
+    -webkit-appearance: none; width: 14px; height: 14px; border-radius: 50%;
+    background: #5ef2ff; cursor: pointer; box-shadow: 0 0 6px #5ef2ff;
+  }
+  #truck-count-slider::-moz-range-thumb {
+    width: 14px; height: 14px; border-radius: 50%; background: #5ef2ff; cursor: pointer; border: none;
+  }
+  #truck-count-val {
+    font-family: 'SF Mono', monospace; font-size: 14px; color: #5ef2ff;
+    min-width: 40px; text-align: right;
+  }
+  #truck-actions { display: flex; gap: 8px; }
+  #truck-actions button {
+    flex: 1; padding: 7px 12px; border: none; border-radius: 4px;
+    font-size: 12px; font-weight: 600; cursor: pointer; letter-spacing: 1px;
+    transition: all 0.15s;
+  }
+  #btn-start {
+    background: #22c55e; color: #0a0e1a;
+  }
+  #btn-start:hover:not(:disabled) { background: #4ade80; box-shadow: 0 0 10px rgba(34,197,94,0.5); }
+  #btn-start:disabled { background: #1e3a5f; color: #4a5568; cursor: not-allowed; }
+  #btn-stop {
+    background: #ef4444; color: #fff;
+  }
+  #btn-stop:hover:not(:disabled) { background: #f87171; box-shadow: 0 0 10px rgba(239,68,68,0.5); }
+  #btn-stop:disabled { background: #1e3a5f; color: #4a5568; cursor: not-allowed; }
+  #truck-status {
+    margin-top: 10px; padding: 8px 10px; background: #0f1623; border-radius: 4px;
+    font-family: 'SF Mono', monospace; font-size: 11px; color: #8892a6;
+    border-left: 3px solid #5ef2ff;
+  }
+  #truck-status .st-ok { color: #22c55e; }
+  #truck-status .st-run { color: #eab308; }
+  #truck-status .st-warn { color: #ef4444; }
+</style>
+</head>
+<body>
+<div id="container"></div>
+
+<div id="hud">
+  <div id="title">VIADUCT STRUCTURAL MONITORING<span>高架桥实时安全监测系统</span></div>
+  <div id="status">
+    <div class="status-item"><span class="dot green"></span>正常</div>
+    <div class="status-item"><span class="dot yellow"></span>警告</div>
+    <div class="status-item"><span class="dot red"></span>危险</div>
+  </div>
+</div>
+
+<div id="connect-badge" class="badge-err">连接中...</div>
+
+<div id="truck-panel">
+  <h3>🚚 超载车队测试</h3>
+  <label>重卡数量 (50 吨/辆)</label>
+  <div class="slider-row">
+    <input type="range" id="truck-count-slider" min="1" max="20" value="5" step="1">
+    <span id="truck-count-val">5</span>
+  </div>
+  <div id="truck-actions">
+    <button id="btn-start">开始测试</button>
+    <button id="btn-stop" disabled>停止</button>
+  </div>
+  <div id="truck-status">
+    <span class="st-ok">● 待命</span>
+  </div>
+</div>
+
+<div id="legend">
+  <h3>应力色卡</h3>
+  <div class="legend-row"><span class="legend-bar" style="background:#22c55e"></span> 正常 (&lt; 15 MPa)</div>
+  <div class="legend-row"><span class="legend-bar" style="background:#eab308"></span> 警告 (15 ~ 25 MPa)</div>
+  <div class="legend-row"><span class="legend-bar" style="background:#ef4444"></span> 危险 (&gt; 25 MPa)</div>
+</div>
+
+<div id="panel">
+  <h3>各段实时应力 (MPa)</h3>
+  <div id="seg-list"></div>
+</div>
+
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+    "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+  }
+}
+</script>
+
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+// ============================================================
+// Three.js 场景初始化
+// ============================================================
+const container = document.getElementById('container');
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x0a0e1a);
+scene.fog = new THREE.Fog(0x0a0e1a, 80, 300);
+
+const camera = new THREE.PerspectiveCamera(50, window.innerWidth / window.innerHeight, 0.1, 1000);
+camera.position.set(35, 28, 45);
+
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(window.devicePixelRatio);
+renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+container.appendChild(renderer.domElement);
+
+// 光照
+const ambient = new THREE.AmbientLight(0x404860, 0.6);
+scene.add(ambient);
+const dirLight = new THREE.DirectionalLight(0xffffff, 0.9);
+dirLight.position.set(30, 50, 20);
+dirLight.castShadow = true;
+dirLight.shadow.mapSize.set(2048, 2048);
+dirLight.shadow.camera.left = -80;
+dirLight.shadow.camera.right = 80;
+dirLight.shadow.camera.top = 80;
+dirLight.shadow.camera.bottom = -80;
+scene.add(dirLight);
+const rimLight = new THREE.DirectionalLight(0x5ef2ff, 0.4);
+rimLight.position.set(-40, 20, -30);
+scene.add(rimLight);
+
+// 地面
+const groundGeo = new THREE.PlaneGeometry(500, 500);
+const groundMat = new THREE.MeshStandardMaterial({ color: 0x0f1623, roughness: 0.9 });
+const ground = new THREE.Mesh(groundGeo, groundMat);
+ground.rotation.x = -Math.PI / 2;
+ground.position.y = -0.01;
+ground.receiveShadow = true;
+scene.add(ground);
+
+// 网格地面
+const gridHelper = new THREE.GridHelper(500, 100, 0x1e3a5f, 0x0f2940);
+gridHelper.position.y = 0;
+scene.add(gridHelper);
+
+// 轨道控制
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.enableDamping = true;
+controls.dampingFactor = 0.08;
+controls.minDistance = 20;
+controls.maxDistance = 200;
+controls.maxPolarAngle = Math.PI / 2 - 0.05;
+
+// ============================================================
+// 桥梁模型构建
+// ============================================================
+const SEG_COUNT = 10;
+const SEG_LENGTH = 8;         // 每段视觉长度 (与后端 SPAN_LENGTH 不同, 仅用于渲染比例)
+const SEG_WIDTH = 3.2;        // 桥面宽度
+const SEG_HEIGHT = 0.8;       // 梁高
+const GIRDER_HEIGHT = 1.2;    // 箱梁高度 (视觉)
+const PIER_HEIGHT = 8;        // 桥墩高度
+
+const bridgeGroup = new THREE.Group();
+bridgeGroup.position.y = PIER_HEIGHT;
+scene.add(bridgeGroup);
+
+// 存储各段 mesh 和状态
+const segments = [];
+const segmentMeshes = [];
+
+// 材质工厂 (不会修改传入的 color 参数)
+function makeMaterial(color) {
+  const c = new THREE.Color(color);
+  return new THREE.MeshStandardMaterial({
+    color: c.clone(),
+    roughness: 0.5,
+    metalness: 0.1,
+    emissive: c.clone().multiplyScalar(0.08),
+    emissiveIntensity: 1.0,
+  });
+}
+
+// 创建单个桥梁段
+function createSegment(index) {
+  const group = new THREE.Group();
+
+  // 桥面 (顶部板)
+  const deckGeo = new THREE.BoxGeometry(SEG_LENGTH - 0.2, 0.25, SEG_WIDTH);
+  const deck = new THREE.Mesh(deckGeo, makeMaterial(0x4a90a4));
+  deck.position.y = GIRDER_HEIGHT / 2 + 0.125;
+  deck.castShadow = true;
+  deck.receiveShadow = true;
+  group.add(deck);
+
+  // 主梁 (箱梁)
+  const girderGeo = new THREE.BoxGeometry(SEG_LENGTH - 0.2, GIRDER_HEIGHT, SEG_WIDTH - 0.4);
+  const girderMat = makeMaterial(0x5e7fa0);
+  const girder = new THREE.Mesh(girderGeo, girderMat);
+  girder.castShadow = true;
+  girder.receiveShadow = true;
+  group.add(girder);
+
+  // 保存原始主梁颜色, 供每帧 lerp 复位使用
+  group.userData.originalGirderColor = girderMat.color.clone();
+
+  // 翼缘 (侧面突出)
+  const flangeGeo = new THREE.BoxGeometry(SEG_LENGTH - 0.2, 0.15, SEG_WIDTH + 0.6);
+  const flange = new THREE.Mesh(flangeGeo, makeMaterial(0x5e7fa0));
+  flange.position.y = -GIRDER_HEIGHT / 2 - 0.075;
+  group.add(flange);
+
+  // 护栏 (左右)
+  for (const side of [-1, 1]) {
+    const railGeo = new THREE.BoxGeometry(SEG_LENGTH - 0.2, 0.4, 0.08);
+    const rail = new THREE.Mesh(railGeo, makeMaterial(0x2c3e50));
+    rail.position.set(0, GIRDER_HEIGHT / 2 + 0.4, side * (SEG_WIDTH / 2 + 0.04));
+    group.add(rail);
+  }
+
+  // 颜色指示带 (底部, 用于显示应力状态)
+  const indicatorGeo = new THREE.BoxGeometry(SEG_LENGTH - 0.3, 0.12, SEG_WIDTH - 0.3);
+  const indicatorMat = makeMaterial(0x22c55e);
+  const indicator = new THREE.Mesh(indicatorGeo, indicatorMat);
+  indicator.position.y = -GIRDER_HEIGHT / 2 - 0.2;
+  group.add(indicator);
+
+  // 分段连接线
+  if (index > 0) {
+    const seamGeo = new THREE.BoxGeometry(0.05, GIRDER_HEIGHT + 0.5, SEG_WIDTH);
+    const seam = new THREE.Mesh(seamGeo, new THREE.MeshBasicMaterial({ color: 0x1a2638 }));
+    seam.position.x = -SEG_LENGTH / 2 + 0.05;
+    group.add(seam);
+  }
+
+  // 定位
+  const xOffset = (index - SEG_COUNT / 2 + 0.5) * SEG_LENGTH;
+  group.position.x = xOffset;
+
+  // 初始静止位置
+  group.userData.baseY = 0;
+  group.userData.targetY = 0;
+  group.userData.currentY = 0;
+  group.userData.baseRot = 0;
+  group.userData.targetRot = 0;
+  group.userData.currentRot = 0;
+
+  return { group, indicator, girder };
+}
+
+// 创建桥墩
+function createPier(xPos) {
+  const group = new THREE.Group();
+  // 柱身
+  const pierGeo = new THREE.CylinderGeometry(0.6, 0.8, PIER_HEIGHT, 8);
+  const pierMat = new THREE.MeshStandardMaterial({ color: 0x5a6a7a, roughness: 0.7 });
+  const pier = new THREE.Mesh(pierGeo, pierMat);
+  pier.position.y = -PIER_HEIGHT / 2 + 0.1;
+  pier.castShadow = true;
+  pier.receiveShadow = true;
+  group.add(pier);
+
+  // 柱帽
+  const capGeo = new THREE.BoxGeometry(2.5, 0.5, SEG_WIDTH + 1);
+  const cap = new THREE.Mesh(capGeo, pierMat);
+  cap.position.y = 0.1;
+  cap.castShadow = true;
+  group.add(cap);
+
+  // 基础
+  const baseGeo = new THREE.BoxGeometry(3, 0.4, SEG_WIDTH + 1.5);
+  const base = new THREE.Mesh(baseGeo, pierMat);
+  base.position.y = -PIER_HEIGHT + 0.2;
+  base.castShadow = true;
+  group.add(base);
+
+  group.position.x = xPos;
+  return group;
+}
+
+// 构建所有段
+for (let i = 0; i < SEG_COUNT; i++) {
+  const seg = createSegment(i);
+  bridgeGroup.add(seg.group);
+  segments.push({
+    stress: 0,
+    deflection: 0,
+    mesh: seg.group,
+    indicator: seg.indicator,
+    girder: seg.girder,
+    originalGirderColor: seg.group.userData.originalGirderColor,
+  });
+}
+
+// 构建桥墩 (在第0, 3, 6, 9段下方)
+const pierPositions = [-SEG_COUNT / 2 * SEG_LENGTH + 0.5 * SEG_LENGTH,
+                       -SEG_COUNT / 2 * SEG_LENGTH + 3.5 * SEG_LENGTH,
+                       -SEG_COUNT / 2 * SEG_LENGTH + 6.5 * SEG_LENGTH,
+                       -SEG_COUNT / 2 * SEG_LENGTH + 9.5 * SEG_LENGTH];
+pierPositions.forEach(x => bridgeGroup.add(createPier(x)));
+
+// ============================================================
+// 3D 重卡模型
+// ============================================================
+const TRUCK_LENGTH = 2.8;
+const TRUCK_WIDTH = 1.2;
+const TRUCK_HEIGHT = 1.6;
+const CAB_LENGTH = 1.0;
+const CAB_HEIGHT = 1.8;
+
+// 存储卡车 mesh 和原始位置
+let truckMeshes = [];
+
+function createTruckMesh() {
+  const group = new THREE.Group();
+
+  // 底盘
+  const chassisGeo = new THREE.BoxGeometry(TRUCK_LENGTH, 0.3, TRUCK_WIDTH);
+  const chassisMat = new THREE.MeshStandardMaterial({ color: 0x2a2a2a, roughness: 0.8 });
+  const chassis = new THREE.Mesh(chassisGeo, chassisMat);
+  chassis.position.y = 0.4;
+  chassis.castShadow = true;
+  group.add(chassis);
+
+  // 集装箱 (货箱)
+  const containerGeo = new THREE.BoxGeometry(TRUCK_LENGTH - CAB_LENGTH - 0.1, TRUCK_HEIGHT, TRUCK_WIDTH - 0.2);
+  const containerMat = new THREE.MeshStandardMaterial({
+    color: 0xc0392b, roughness: 0.6, metalness: 0.2,
+    emissive: 0x3a1010, emissiveIntensity: 0.3,
+  });
+  const container = new THREE.Mesh(containerGeo, containerMat);
+  container.position.set(-CAB_LENGTH / 2 - 0.05, 0.4 + TRUCK_HEIGHT / 2 + 0.15, 0);
+  container.castShadow = true;
+  group.add(container);
+
+  // 驾驶室
+  const cabGeo = new THREE.BoxGeometry(CAB_LENGTH, CAB_HEIGHT, TRUCK_WIDTH - 0.2);
+  const cabMat = new THREE.MeshStandardMaterial({ color: 0x2c3e50, roughness: 0.5 });
+  const cab = new THREE.Mesh(cabGeo, cabMat);
+  cab.position.set(TRUCK_LENGTH / 2 - CAB_LENGTH / 2, 0.4 + CAB_HEIGHT / 2 + 0.15, 0);
+  cab.castShadow = true;
+  group.add(cab);
+
+  // 挡风玻璃
+  const glassGeo = new THREE.BoxGeometry(0.05, 0.8, TRUCK_WIDTH - 0.35);
+  const glassMat = new THREE.MeshStandardMaterial({
+    color: 0x88ccee, roughness: 0.1, metalness: 0.8,
+    transparent: true, opacity: 0.6,
+  });
+  const glass = new THREE.Mesh(glassGeo, glassMat);
+  glass.position.set(TRUCK_LENGTH / 2 - CAB_LENGTH - 0.08, 0.4 + CAB_HEIGHT / 2 + 0.35, 0);
+  group.add(glass);
+
+  // 轮子 (4 个)
+  const wheelGeo = new THREE.CylinderGeometry(0.25, 0.25, 0.2, 12);
+  const wheelMat = new THREE.MeshStandardMaterial({ color: 0x111111, roughness: 0.9 });
+  const wheelPositions = [
+    [-TRUCK_LENGTH / 2 + 0.3, 0.25, TRUCK_WIDTH / 2 - 0.1],
+    [-TRUCK_LENGTH / 2 + 0.3, 0.25, -TRUCK_WIDTH / 2 + 0.1],
+    [TRUCK_LENGTH / 2 - 0.3, 0.25, TRUCK_WIDTH / 2 - 0.1],
+    [TRUCK_LENGTH / 2 - 0.3, 0.25, -TRUCK_WIDTH / 2 + 0.1],
+  ];
+  for (const pos of wheelPositions) {
+    const wheel = new THREE.Mesh(wheelGeo, wheelMat);
+    wheel.rotation.x = Math.PI / 2;
+    wheel.position.set(pos[0], pos[1], pos[2]);
+    wheel.castShadow = true;
+    group.add(wheel);
+  }
+
+  return group;
+}
+
+// 确保有足够的卡车 mesh, 不足则创建
+function ensureTruckMeshes(count) {
+  while (truckMeshes.length < count) {
+    const mesh = createTruckMesh();
+    mesh.visible = false;
+    bridgeGroup.add(mesh);
+    truckMeshes.push(mesh);
+  }
+  // 隐藏多余的
+  for (let i = count; i < truckMeshes.length; i++) {
+    truckMeshes[i].visible = false;
+  }
+  // 显示需要的
+  for (let i = 0; i < count; i++) {
+    truckMeshes[i].visible = true;
+  }
+}
+
+// 根据归一化位置更新卡车位置
+// pos_norm: 0~1, 0 = 桥左端, 1 = 桥右端
+function updateTruckPositions(positions) {
+  ensureTruckMeshes(positions.length);
+  const bridgeHalfLen = SEG_COUNT * SEG_LENGTH / 2;
+  for (let i = 0; i < positions.length; i++) {
+    const x = (positions[i] - 0.5) * SEG_COUNT * SEG_LENGTH;
+    // 约束到桥面上方
+    const y = GIRDER_HEIGHT / 2 + 0.125 + 0.2;
+    truckMeshes[i].position.set(x, y, 0);
+  }
+}
+
+// 隐藏所有卡车
+function hideAllTrucks() {
+  for (const m of truckMeshes) m.visible = false;
+}
+
+// ============================================================
+// 应力 -> 颜色映射
+// ============================================================
+const COLOR_SAFE = new THREE.Color(0x22c55e);
+const COLOR_WARN = new THREE.Color(0xeab308);
+const COLOR_DANGER = new THREE.Color(0xef4444);
+
+function stressToColor(stressMPa, thresholds) {
+  const warning = thresholds.warning;
+  const danger = thresholds.danger;
+  if (stressMPa >= danger) return COLOR_DANGER.clone();
+  if (stressMPa >= warning) {
+    const t = (stressMPa - warning) / (danger - warning);
+    return COLOR_WARN.clone().lerp(COLOR_DANGER, t);
+  }
+  const t = stressMPa / warning;
+  return COLOR_SAFE.clone().lerp(COLOR_WARN, t * 0.6);
+}
+
+// ============================================================
+// 面板数据
+// ============================================================
+const segListEl = document.getElementById('seg-list');
+let segRows = [];
+for (let i = 0; i < SEG_COUNT; i++) {
+  const row = document.createElement('div');
+  row.className = 'seg-row';
+  row.innerHTML = `
+    <span class="idx">#${i + 1}</span>
+    <span class="val" id="val-${i}">0.00</span>
+    <span class="val" id="def-${i}">0.000m</span>
+    <div class="bar"><div class="bar-fill" id="bar-${i}" style="width:0%"></div></div>
+  `;
+  segListEl.appendChild(row);
+  segRows.push(row);
+}
+
+// ============================================================
+// WebSocket 连接
+// ============================================================
+const badge = document.getElementById('connect-badge');
+let ws = null;
+let thresholds = { warning: 15, danger: 25 };
+let latestData = null;
+let bridgeTotalLength = 400;  // 默认值, init 时更新
+
+// UI 元素
+const truckSlider = document.getElementById('truck-count-slider');
+const truckCountVal = document.getElementById('truck-count-val');
+const btnStart = document.getElementById('btn-start');
+const btnStop = document.getElementById('btn-stop');
+const truckStatusEl = document.getElementById('truck-status');
+
+// 滑块实时更新显示
+truckSlider.addEventListener('input', () => {
+  truckCountVal.textContent = truckSlider.value;
+});
+
+// 开始测试
+btnStart.addEventListener('click', () => {
+  if (ws && ws.readyState === WebSocket.OPEN) {
+    const count = parseInt(truckSlider.value, 10);
+    ws.send(JSON.stringify({ type: 'start_test', truck_count: count, speed: 12 }));
+    btnStart.disabled = true;
+    btnStop.disabled = false;
+    truckStatusEl.innerHTML = '<span class="st-run">● 车队行驶中...</span>';
+  }
+});
+
+// 停止测试
+btnStop.addEventListener('click', () => {
+  if (ws && ws.readyState === WebSocket.OPEN) {
+    ws.send(JSON.stringify({ type: 'stop_test' }));
+  }
+  btnStart.disabled = false;
+  btnStop.disabled = true;
+  truckStatusEl.innerHTML = '<span class="st-ok">● 待命</span>';
+  hideAllTrucks();
+});
+
+function connect() {
+  badge.textContent = '连接中...';
+  badge.className = 'badge-err';
+  ws = new WebSocket('ws://localhost:8765');
+
+  ws.onopen = () => {
+    badge.textContent = '● 已连接';
+    badge.className = 'badge-ok';
+    console.log('[前端] WebSocket 已连接');
+  };
+
+  ws.onmessage = (event) => {
+    const data = JSON.parse(event.data);
+    if (data.type === 'init') {
+      thresholds = data.thresholds;
+      if (data.totalLength) bridgeTotalLength = data.totalLength;
+      console.log('[前端] 初始化参数:', data);
+    } else if (data.type === 'data') {
+      latestData = data;
+      updateBridge(data);
+      // 处理车队数据
+      if (data.trucks && data.trucks.positions) {
+        updateTruckPositions(data.trucks.positions);
+        // 更新状态
+        if (data.trucks.active) {
+          truckStatusEl.innerHTML = `<span class="st-run">● 车队行驶中 · ${data.trucks.count} 辆</span>`;
+        } else if (data.trucks.count > 0) {
+          // 车辆还在桥上但 active=false 的情况
+        } else if (!btnStart.disabled) {
+          // 已通过完毕
+          truckStatusEl.innerHTML = '<span class="st-ok">● 已通过</span>';
+          btnStart.disabled = false;
+          btnStop.disabled = true;
+        }
+      }
+    }
+  };
+
+  ws.onclose = () => {
+    badge.textContent = '● 连接断开';
+    badge.className = 'badge-err';
+    hideAllTrucks();
+    btnStart.disabled = false;
+    btnStop.disabled = true;
+    truckStatusEl.innerHTML = '<span class="st-ok">● 待命</span>';
+    console.log('[前端] WebSocket 断开, 3秒后重连...');
+    setTimeout(connect, 3000);
+  };
+
+  ws.onerror = () => {
+    badge.textContent = '● 连接错误';
+    badge.className = 'badge-err';
+  };
+}
+
+// ============================================================
+// 更新桥梁状态
+// ============================================================
+function updateBridge(data) {
+  const stresses = data.stresses;
+  const deflections = data.deflections;
+
+  // 最大挠度用于归一化
+  const maxDefl = Math.max(...deflections, 0.001);
+
+  for (let i = 0; i < SEG_COUNT; i++) {
+    const seg = segments[i];
+    const stress = stresses[i];
+    const defl = deflections[i];
+
+    // 颜色
+    const color = stressToColor(stress, thresholds);
+    seg.indicator.material.color.copy(color);
+    // 主梁从原始颜色向应力色插值 (每帧重置, 不累积)
+    seg.girder.material.color.copy(seg.originalGirderColor).lerp(color, 0.35);
+
+    // 弯曲动画: 目标挠度 (归一化到视觉范围)
+    // 用负号表示向下弯曲
+    const visualDefl = -(defl / maxDefl) * 0.8;
+    seg.group.userData.targetY = visualDefl;
+
+    // 旋转: 相邻段的挠度差引起的转角
+    const nextDefl = i < SEG_COUNT - 1 ? deflections[i + 1] : defl;
+    const prevDefl = i > 0 ? deflections[i - 1] : defl;
+    const slope = (nextDefl - prevDefl) / 2;
+    seg.group.userData.targetRot = -slope * 0.3;
+
+    // 面板
+    document.getElementById(`val-${i}`).textContent = stress.toFixed(2);
+    document.getElementById(`def-${i}`).textContent = defl.toFixed(3) + 'm';
+    const pct = Math.min(stress / thresholds.danger * 100, 100);
+    const barFill = document.getElementById(`bar-${i}`);
+    barFill.style.width = pct + '%';
+    barFill.style.background = '#' + color.getHexString();
+  }
+}
+
+// ============================================================
+// 动画循环
+// ============================================================
+const clock = new THREE.Clock();
+
+function animate() {
+  requestAnimationFrame(animate);
+  const dt = Math.min(clock.getDelta(), 0.1);
+
+  // 平滑过渡每段的位置和旋转
+  for (let i = 0; i < SEG_COUNT; i++) {
+    const seg = segments[i];
+    const ud = seg.group.userData;
+
+    // 挠度位置插值
+    ud.currentY += (ud.targetY - ud.currentY) * Math.min(dt * 3, 1);
+    seg.group.position.y = ud.currentY;
+
+    // 旋转插值
+    ud.currentRot += (ud.targetRot - ud.currentRot) * Math.min(dt * 3, 1);
+    seg.group.rotation.z = ud.currentRot;
+
+    // 应力大的段增加呼吸动画 (发光脉冲)
+    const stressMPa = latestData ? latestData.stresses[i] : 0;
+    if (stressMPa >= thresholds.warning) {
+      const pulse = 0.12 + Math.sin(clock.elapsedTime * 4 + i) * 0.06;
+      // 裁剪到 [0, 1] 范围, 防止 HDR 溢出导致着色器异常
+      const er = Math.min(seg.indicator.material.color.r * pulse * 4, 1.0);
+      const eg = Math.min(seg.indicator.material.color.g * pulse * 4, 1.0);
+      const eb = Math.min(seg.indicator.material.color.b * pulse * 4, 1.0);
+      seg.indicator.material.emissive.setRGB(er, eg, eb);
+    } else {
+      seg.indicator.material.emissive.setRGB(0, 0, 0);
+    }
+  }
+
+  controls.update();
+  renderer.render(scene, camera);
+}
+
+// ============================================================
+// 自适应
+// ============================================================
+window.addEventListener('resize', () => {
+  camera.aspect = window.innerWidth / window.innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(window.innerWidth, window.innerHeight);
+});
+
+// 启动
+animate();
+connect();
+</script>
+</body>
+</html>
